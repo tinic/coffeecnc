@@ -49,37 +49,6 @@ jobs:
       - uses: actions/checkout@v4
 
       # The same LinuxCNC packages as the release build (.github/workflows/release.yml).
-      - name: Configure the LinuxCNC APT repository
-        run: |
-          set -eu
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates gnupg
-          # LinuxCNC Archive Signing Key <emcboard@linuxcnc.org>
-          gpg --batch --keyserver hkps://keyserver.ubuntu.com \
-            --recv-keys 0CE3E44425B11F871BBCC6F5E43B5A8E78CC2927
-          gpg --batch --export 0CE3E44425B11F871BBCC6F5E43B5A8E78CC2927 > /usr/share/keyrings/linuxcnc.gpg
-          echo "deb [signed-by=/usr/share/keyrings/linuxcnc.gpg] https://www.linuxcnc.org/ trixie base 2.9-uspace" \
-            > /etc/apt/sources.list.d/linuxcnc.list
-          echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
-          reachable=0
-          for attempt in 1 2 3 4; do
-            apt-get update
-            if apt-cache policy linuxcnc-uspace | grep -q 'linuxcnc.org trixie'; then
-              reachable=1
-              break
-            fi
-            sleep $((attempt * 10))
-          done
-          echo "LINUXCNC_ORG=$reachable" >> "$GITHUB_ENV"
-          [ "$reachable" = 1 ] || echo "linuxcnc.org trixie index not loaded: using the cached packages"
-
-      # The release build's cache of the LinuxCNC packages.
-      - uses: actions/cache/restore@v4
-        with:
-          path: linuxcnc-cache
-          key: linuxcnc-trixie-amd64-v1-${{ github.run_id }}
-          restore-keys: linuxcnc-trixie-amd64-v1-
-
       - name: Build tools and LinuxCNC
         run: |
           set -eu
@@ -87,12 +56,10 @@ jobs:
           # container refuses a hostname namespace.
           tools="git build-essential cmake ninja-build pkg-config dpkg-dev file xvfb xauth bubblewrap
             libgtk-3-dev libwebkit2gtk-4.1-dev nlohmann-json3-dev libboost-dev libarchive-dev"
-          if [ "$LINUXCNC_ORG" = 1 ]; then
-            apt-get install -y --no-install-recommends $tools linuxcnc-uspace-dev
-          else
-            ls linuxcnc-cache/linuxcnc-uspace_*.deb linuxcnc-cache/linuxcnc-uspace-dev_*.deb
-            apt-get install -y --no-install-recommends $tools ./linuxcnc-cache/*.deb
-          fi
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl
+          sh .github/scripts/linuxcnc-debs.sh linuxcnc-debs
+          apt-get install -y --no-install-recommends $tools ./linuxcnc-debs/*.deb
           dpkg-query -W -f='linuxcnc-uspace ${Version}\n' linuxcnc-uspace
           gcc --version | head -1
 

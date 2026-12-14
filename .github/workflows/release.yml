@@ -1,6 +1,7 @@
 # Builds the CoffeeCNC Debian package for Debian 13 (trixie) with LinuxCNC 2.9 (uspace) from
-# linuxcnc.org, amd64 and arm64. A `v*` tag publishes both packages after a clean install and
-# purge on both architectures. A manual run or a packaging pull request keeps the artifacts.
+# linuxcnc.org (a copy in this repository's releases, .github/scripts/linuxcnc-debs.sh), amd64
+# and arm64. A `v*` tag publishes both packages after a clean install and purge on both
+# architectures. A manual run or a packaging pull request keeps the artifacts.
 #
 # Each package depends on exactly the linuxcnc-uspace version it is built against
 # (backend/cmake/Packaging.cmake): the NML message layout can change in a patch release. The
@@ -15,6 +16,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/scripts/linuxcnc-debs.sh
       - backend/cmake/Packaging.cmake
       - backend/share/**
 
@@ -38,68 +40,20 @@ jobs:
       # process the helper left behind and wait for it to be gone.
       options: --init
     steps:
-      # First: checkout cleans the workspace, which holds the LinuxCNC package cache below.
       - uses: actions/checkout@v4
 
-      - name: Configure the LinuxCNC APT repository
-        run: |
-          set -eu
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates gnupg
-          # LinuxCNC Archive Signing Key <emcboard@linuxcnc.org>
-          gpg --batch --keyserver hkps://keyserver.ubuntu.com \
-            --recv-keys 0CE3E44425B11F871BBCC6F5E43B5A8E78CC2927
-          gpg --batch --export 0CE3E44425B11F871BBCC6F5E43B5A8E78CC2927 > /usr/share/keyrings/linuxcnc.gpg
-          echo "deb [signed-by=/usr/share/keyrings/linuxcnc.gpg] https://www.linuxcnc.org/ trixie base 2.9-uspace" \
-            > /etc/apt/sources.list.d/linuxcnc.list
-          # linuxcnc.org refuses a connection now and then; apt-get update then succeeds without
-          # its index and Debian's own, older linuxcnc-uspace is taken (a package built against it,
-          # or an install that cannot be satisfied). Retry until its index is really there.
-          # Some runners cannot reach linuxcnc.org over IPv6 at all (every attempt fails there):
-          # use IPv4.
-          echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
-          # A runner that cannot reach it at all builds from the cached packages below.
-          reachable=0
-          for attempt in 1 2 3 4; do
-            apt-get update
-            if apt-cache policy linuxcnc-uspace | grep -q 'linuxcnc.org trixie'; then
-              reachable=1
-              break
-            fi
-            sleep $((attempt * 10))
-          done
-          echo "LINUXCNC_ORG=$reachable" >> "$GITHUB_ENV"
-          [ "$reachable" = 1 ] || echo "linuxcnc.org trixie index not loaded: using the cached packages"
-
-      # The LinuxCNC packages of the last build that reached linuxcnc.org, per architecture.
-      - uses: actions/cache/restore@v4
-        with:
-          path: linuxcnc-cache
-          key: linuxcnc-trixie-${{ matrix.arch }}-v1-${{ github.run_id }}
-          restore-keys: linuxcnc-trixie-${{ matrix.arch }}-v1-
-
+      # LinuxCNC from this repository's copy of the linuxcnc.org packages, checked against
+      # linuxcnc.org's signed index (.github/scripts/linuxcnc-debs.sh).
       - name: Build tools and LinuxCNC
         run: |
           set -eu
           tools="curl git build-essential cmake ninja-build pkg-config dpkg-dev file
             libgtk-3-dev libwebkit2gtk-4.1-dev nlohmann-json3-dev libboost-dev libarchive-dev"
-          if [ "$LINUXCNC_ORG" = 1 ]; then
-            apt-get install -y --no-install-recommends $tools linuxcnc-uspace-dev
-            rm -rf linuxcnc-cache && mkdir linuxcnc-cache
-            (cd linuxcnc-cache &&
-              apt-get download "linuxcnc-uspace=$(dpkg-query -W -f='${Version}' linuxcnc-uspace)" \
-                "linuxcnc-uspace-dev=$(dpkg-query -W -f='${Version}' linuxcnc-uspace-dev)")
-          else
-            ls linuxcnc-cache/linuxcnc-uspace_*.deb linuxcnc-cache/linuxcnc-uspace-dev_*.deb
-            apt-get install -y --no-install-recommends $tools ./linuxcnc-cache/*.deb
-          fi
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl
+          sh .github/scripts/linuxcnc-debs.sh linuxcnc-debs
+          apt-get install -y --no-install-recommends $tools ./linuxcnc-debs/*.deb
           dpkg-query -W -f='linuxcnc-uspace ${Version}\n' linuxcnc-uspace
-
-      - if: env.LINUXCNC_ORG == '1'
-        uses: actions/cache/save@v4
-        with:
-          path: linuxcnc-cache
-          key: linuxcnc-trixie-${{ matrix.arch }}-v1-${{ github.run_id }}
 
       - uses: actions/setup-node@v4
         with:
@@ -135,20 +89,20 @@ jobs:
           path: backend/build/package/*.deb
           if-no-files-found: error
 
-      # The exact LinuxCNC package this build ran against, for the install check: some runners
-      # cannot reach linuxcnc.org at all, and the check must not depend on which one it gets.
+      # The exact LinuxCNC package this build ran against, for the install check, which then
+      # needs nothing but Debian's own repositories.
       - name: Keep the LinuxCNC package
         run: |
           set -eu
-          mkdir -p linuxcnc-debs
-          cp linuxcnc-cache/linuxcnc-uspace_*.deb linuxcnc-debs/
-          cd linuxcnc-debs
+          mkdir -p linuxcnc-keep
+          cp linuxcnc-debs/linuxcnc-uspace_*.deb linuxcnc-keep/
+          cd linuxcnc-keep
           ls -l
 
       - uses: actions/upload-artifact@v4
         with:
           name: linuxcnc-${{ matrix.arch }}
-          path: linuxcnc-debs/*.deb
+          path: linuxcnc-keep/*.deb
           if-no-files-found: error
 
   deb_install:

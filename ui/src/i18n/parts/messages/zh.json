@@ -108,6 +108,8 @@
       "linuxcncError": "LinuxCNC 报告了错误。",
       "requestIgnored": "已忽略面板请求：{detail}",
       "panelNotLoaded": "面板尚未加载完成。",
+      "agentNoPage": "机床上的面板未打开：代理请求需要面板页面。",
+      "agentUnsupported": "代理不可用：按住点动（请用 jog_step）、ready、刀具模型、操作员设置和诊断命令。",
       "noOperatorSettings": "本会话不包含操作员设置存储。",
       "setterBusy": "对刀仪操作正在进行中。",
       "restartBusy": "重启的接近运动正在进行中。",

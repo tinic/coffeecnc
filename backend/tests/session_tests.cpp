@@ -3012,7 +3012,7 @@ void agent_lane() {
   loading.session.end_page(page);
   got = agent_results(ask(loading.session, R"({"id":3,"type":"abort"})"));
   require(got.size() == 1 && got.front().at("outcome") == "rejected" &&
-              got.front().at("refusal").at("key") == "messages.session.panelNotLoaded",
+              got.front().at("refusal").at("key") == "messages.session.agentNoPage",
           "No page: the agent request is refused");
 }
 

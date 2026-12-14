@@ -507,7 +507,7 @@ auto Session::submit(PageToken page, std::string_view json, Instant now,
       if (const auto* asked = std::get_if<Request>(&decoded))
         answers.push_back(encode_result(asked->id, CommandOutcome::rejected,
                                         agent_no_page_reason, {}, {},
-                                        RefusalMessage{"messages.session.panelNotLoaded"}));
+                                        RefusalMessage{"messages.session.agentNoPage"}));
     return outcome;
   }
   if (const auto* error = std::get_if<DecodeError>(&decoded)) {

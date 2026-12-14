@@ -108,6 +108,8 @@
       "linuxcncError": "LinuxCNC informó de un error.",
       "requestIgnored": "Solicitud del panel ignorada: {detail}",
       "panelNotLoaded": "El panel no ha terminado de cargarse.",
+      "agentNoPage": "El panel no está abierto en la máquina: las solicitudes de agentes necesitan su página.",
+      "agentUnsupported": "No disponible para agentes: avance mantenido (use jog_step), ready, comandos de modelos de herramienta, ajustes del operador y diagnóstico.",
       "noOperatorSettings": "El almacenamiento de los ajustes del operario no forma parte de esta sesión.",
       "setterBusy": "Hay una operación del palpador de herramienta fijo en curso.",
       "restartBusy": "Hay una aproximación de reinicio en curso.",

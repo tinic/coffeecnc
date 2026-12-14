@@ -108,6 +108,8 @@
       "linuxcncError": "LinuxCNC hat einen Fehler gemeldet.",
       "requestIgnored": "Anfrage der Bedienoberfläche ignoriert: {detail}",
       "panelNotLoaded": "Die Bedienoberfläche ist noch nicht vollständig geladen.",
+      "agentNoPage": "Die Bedienoberfläche ist an der Maschine nicht geöffnet: Agentenanfragen brauchen ihre Seite.",
+      "agentUnsupported": "Für Agenten nicht verfügbar: gehaltenes Tippen (jog_step verwenden), ready, Werkzeugmodell-, Bedienereinstellungs- und Diagnosebefehle.",
       "noOperatorSettings": "Die Speicherung der Bedienereinstellungen ist in dieser Sitzung nicht vorhanden.",
       "setterBusy": "Eine Messung mit dem Werkzeuglängensensor läuft.",
       "restartBusy": "Eine Anfahrt für den Wiederanlauf läuft.",

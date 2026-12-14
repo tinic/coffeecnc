@@ -108,6 +108,8 @@
       "linuxcncError": "LinuxCNC reported an error.",
       "requestIgnored": "Panel request ignored: {detail}",
       "panelNotLoaded": "Panel has not finished loading.",
+      "agentNoPage": "The panel is not open on the machine: agent requests need the panel's page.",
+      "agentUnsupported": "Not available to agents: held jogs (use jog_step), ready, tool-model, operator-setting and diagnostics commands.",
       "noOperatorSettings": "Operator settings storage is not part of this session.",
       "setterBusy": "A fixed setter operation is in progress.",
       "restartBusy": "A restart approach is in progress.",

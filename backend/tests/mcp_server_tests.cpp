@@ -224,10 +224,11 @@ auto main() -> int {
                                {{"command", {{"type", "mdi"}, {"text", "G0"}}},
                                 {"timeout_seconds", 60}},
                                &failed));
+        answered = true;
       } catch (const std::exception&) {
         // The connection may be shut down before the answer is written.
+        answered = true;
       }
-      answered = true;
     });
     std::this_thread::sleep_for(200ms);
     const auto stopping = std::chrono::steady_clock::now();

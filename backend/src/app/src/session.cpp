@@ -8,6 +8,7 @@
 #include <coffeecnc/core/jog_stop_report.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -1092,8 +1093,7 @@ auto Session::run(Queued request, const Clock& clock) -> Work {
   if (request.page == result.outcome.page) {
     result.quit = quits;
     auto& to = request.lane == Lane::agent ? result.outcome.agent : result.outcome.messages;
-    for (auto& message : step.produced)
-      to.push_back(std::move(message));
+    std::ranges::move(step.produced, std::back_inserter(to));
     to.push_back(encode_result(request.id, step.reply.outcome,
                                                     step.reply.reason, step.setter, step.restart,
                                                     step.reply.refusal, step.reply.localization));

@@ -1,0 +1,5 @@
+# Boost.Asio's service registry releases its mutex in a way the analyzer does not follow, so
+# the blocking read of the MCP server's connection thread (mcp_server.cpp) looks like one made
+# under that lock.
+InheritParentConfig: true
+Checks: '-clang-analyzer-unix.BlockInCriticalSection'

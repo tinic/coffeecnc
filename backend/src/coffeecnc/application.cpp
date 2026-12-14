@@ -814,6 +814,8 @@ auto run_application(const Options& options, const ApplicationHooks& hooks) -> i
     say(error.what());
     code = 1;
   }
+  // Set in the try block above unless it threw first.
+  // cppcheck-suppress knownConditionTrueFalse
   if (machine_data && machine_data->staged() && !location.directory.empty())
     start_restore_helper(location.directory);
   return code;

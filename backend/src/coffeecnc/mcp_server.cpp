@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -292,7 +293,8 @@ void McpServer::Impl::serve(Connection& connection) {
   sockaddr_storage local{};
   socklen_t length = sizeof local;
   ::getsockname(connection.fd, reinterpret_cast<sockaddr*>(&local), &length);
-  socket.assign(local.ss_family == AF_INET6 ? tcp::v6() : tcp::v4(), connection.fd, error);
+  std::ignore =
+      socket.assign(local.ss_family == AF_INET6 ? tcp::v6() : tcp::v4(), connection.fd, error);
   const bool owned = !error;
   if (owned) {
     try {
@@ -313,6 +315,7 @@ void McpServer::Impl::serve(Connection& connection) {
       }
     } catch (const std::exception&) {
       // The connection ends; the server goes on.
+      std::ignore = socket.shutdown(tcp::socket::shutdown_both, error);
     }
   }
   // Out of the registry before the descriptor is closed: stop() never shuts down a reused one.
@@ -322,7 +325,7 @@ void McpServer::Impl::serve(Connection& connection) {
     fd = std::exchange(connection.fd, -1);
   }
   if (owned)
-    socket.close(error);
+    std::ignore = socket.close(error);
   else
     ::close(fd);
   connection.done = true;
@@ -502,8 +505,10 @@ auto McpServer::Impl::command(Json asked, std::chrono::milliseconds wait) -> Jso
   Json reply = Json::object();
   reply["command"] = asked;
   Json produced = Json::array();
-  for (const auto& text : entry.produced)
-    produced.push_back(Json::parse(text, nullptr, false));
+  std::ranges::transform(entry.produced, std::back_inserter(produced),
+                         [](const std::string& text) -> Json {
+                           return Json::parse(text, nullptr, false);
+                         });
   if (!produced.empty())
     reply["produced"] = std::move(produced);
   if (!entry.result) {

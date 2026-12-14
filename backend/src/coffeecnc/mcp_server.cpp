@@ -505,8 +505,10 @@ auto McpServer::Impl::command(Json asked, std::chrono::milliseconds wait) -> Jso
   Json reply = Json::object();
   reply["command"] = asked;
   Json produced = Json::array();
-  for (const auto& text : entry.produced)
-    produced.push_back(Json::parse(text, nullptr, false));
+  std::ranges::transform(entry.produced, std::back_inserter(produced),
+                         [](const std::string& text) -> Json {
+                           return Json::parse(text, nullptr, false);
+                         });
   if (!produced.empty())
     reply["produced"] = std::move(produced);
   if (!entry.result) {

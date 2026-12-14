@@ -616,8 +616,8 @@ void remote_viewer_port() {
   require(defaults->mcp_port == 0, "The MCP server is off by default");
   const auto mcp = load(with(enabled, "REMOTE_PORT = 8787", "REMOTE_PORT = 8787\nMCP_PORT = 8789"));
   require(mcp && mcp->mcp_port == 8789, "The MCP server reads its port");
-  const auto same = load(with(enabled, "REMOTE_PORT = 8787", "REMOTE_PORT = 8787\nMCP_PORT = 8787"));
-  require(!same && has(same.error(), "MCP_PORT"), "The MCP server needs a port of its own");
+  const auto shared_port = load(with(enabled, "REMOTE_PORT = 8787", "REMOTE_PORT = 8787\nMCP_PORT = 8787"));
+  require(!shared_port && has(shared_port.error(), "MCP_PORT"), "The MCP server needs a port of its own");
   for (const auto* invalid : {"-1", "65536", "open"}) {
     const auto refused =
         load(with(enabled, "REMOTE_PORT = 8787", std::string("REMOTE_PORT = 8787\nMCP_PORT = ") + invalid));

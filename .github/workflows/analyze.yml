@@ -40,5 +40,5 @@ jobs:
         working-directory: backend
         run: |
           cmake --preset analyze -DCOFFEECNC_LINUXCNC=ON -DCOFFEECNC_SHELL=ON
-          cmake --build --preset analyze --parallel
+          cmake --build --preset analyze --parallel -- -k 0
           ctest --preset analyze -LE linuxcnc -E 'xvfb_wrapper|quit_delivery'

@@ -108,6 +108,8 @@
       "linuxcncError": "LinuxCNC がエラーを報告しました。",
       "requestIgnored": "パネルの要求を無視しました：{detail}",
       "panelNotLoaded": "パネルの読み込みが完了していません。",
+      "agentNoPage": "機械でパネルが開かれていません。エージェントの要求にはパネルのページが必要です。",
+      "agentUnsupported": "エージェントでは使用できません：押し続けるジョグ（jog_step を使用）、ready、工具モデル・オペレーター設定・診断のコマンド。",
       "noOperatorSettings": "このセッションにはオペレーター設定の保存機能がありません。",
       "setterBusy": "ツールセッターの操作を実行中です。",
       "restartBusy": "再開のためのアプローチを実行中です。",

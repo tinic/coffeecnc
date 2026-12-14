@@ -2927,6 +2927,95 @@ void tool_length_restore() {
   rig.acted({"mdi G10 L1 P3 Z48.2", "abort"}, "Only the G10 L1 and the abort are sent");
 }
 
+// The agent lane (the MCP server): its own IDs and results, no ready and no frames, the same
+// queues and stop decisions as the panel.
+void agent_lane() {
+  const auto drain = [](Session& session, Outcome& outcome) {
+    bool level = false;
+    for (int steps = 0;; ++steps) {
+      if (steps > 1000)
+        throw std::runtime_error("The worker does not come to rest");
+      auto work = session.work([]() -> Instant { return at(0ms); });
+      std::ranges::move(work.outcome.messages, std::back_inserter(outcome.messages));
+      std::ranges::move(work.outcome.agent, std::back_inserter(outcome.agent));
+      if (work.status == WorkStatus::idle)
+        return;
+      if (work.status == WorkStatus::blocked)
+        level = session.control(at(0ms), {level, true});
+    }
+  };
+  const auto agent_results = [](const Outcome& outcome) -> std::vector<Json> {
+    std::vector<Json> found;
+    for (const auto& text : outcome.agent)
+      if (auto message = Json::parse(text); message.at("type") == "result")
+        found.push_back(std::move(message));
+    return found;
+  };
+  const auto ask = [&](Session& session, std::string_view json) -> Outcome {
+    auto outcome = session.submit_agent(json, at(0ms));
+    drain(session, outcome);
+    return outcome;
+  };
+
+  Rig rig; // The panel sent `ready` with ID 1.
+  auto outcome = ask(rig.session, R"({"id":1,"type":"mdi","text":"G0 X1"})");
+  auto got = agent_results(outcome);
+  require(results(outcome).empty() && got.size() == 1 && got.front().at("id") == 1 &&
+              got.front().at("outcome") == "accepted",
+          "An agent request is answered to the agent, in its own ID space");
+  require(std::ranges::find(rig.port.calls, std::string("mdi G0 X1")) != rig.port.calls.end(),
+          "The agent's MDI reaches the controller");
+  rig.accepted(R"("type":"abort")"); // Panel ID 2: the agent's IDs do not touch the panel's.
+  require(agent_results(ask(rig.session, R"({"id":1,"type":"abort"})")).empty(),
+          "A repeated agent ID is dropped without a result");
+  for (const auto* body : {R"({"id":2,"type":"ready"})",
+                           R"({"id":3,"type":"jog","axis":"x","direction":1,"velocity":600,"held":true})",
+                           R"({"id":4,"type":"watch_diagnostics","on":true})"}) {
+    got = agent_results(ask(rig.session, body));
+    require(got.size() == 1 && got.front().at("outcome") == "rejected" &&
+                got.front().at("refusal").at("key") == "messages.session.agentUnsupported",
+            std::format("Not available to agents: {}", body));
+  }
+  got = agent_results(ask(rig.session, R"({"id":5,"type":"jog_step","axis":"x","distance":1,"velocity":600})"));
+  require(got.size() == 1 && got.front().at("outcome") == "accepted",
+          "An agent jogs by increments");
+
+  // A stop decision of the panel cancels what the agent has waiting, and tells the agent.
+  rig.port.calls.clear();
+  auto waiting = rig.session.submit_agent(R"({"id":6,"type":"mdi","text":"G0 X2"})", at(0ms));
+  require(waiting.agent.empty(), "The MDI waits for the worker");
+  auto stop = rig.session.submit(rig.page, R"({"id":10,"type":"abort"})", at(0ms));
+  got = agent_results(stop);
+  require(got.size() == 1 && got.front().at("id") == 6 && got.front().at("outcome") == "rejected" &&
+              results(stop).empty(),
+          "The panel's abort cancels the agent's waiting request, answered to the agent");
+  drain(rig.session, stop);
+  require(std::ranges::find(rig.port.calls, std::string("mdi G0 X2")) == rig.port.calls.end(),
+          "The cancelled MDI is not sent");
+
+  // The agent needs a ready page, but not the panel's frames.
+  Rig loading{false};
+  const auto page = loading.session.begin_page(true, at(0ms));
+  got = agent_results(ask(loading.session, R"({"id":1,"type":"mdi","text":"G0 X1"})"));
+  require(got.size() == 1 && got.front().at("reason") == gate_reason,
+          "The agent waits for the panel's ready");
+  require(loading.session.submit(page, R"({"id":1,"type":"ready"})", at(0ms)).send_snapshots,
+          "The panel gets ready without frames");
+  const auto panel = loading.session.submit(page, R"({"id":2,"type":"mdi","text":"G0 X1"})", at(0ms));
+  require(results(panel).size() == 1 && results(panel).front().at("outcome") == "rejected",
+          "The panel's MDI needs frames");
+  got = agent_results(ask(loading.session, R"({"id":2,"type":"mdi","text":"G0 X1"})"));
+  require(got.size() == 1 && got.front().at("outcome") == "accepted",
+          "The agent's MDI needs no frames");
+
+  // Without a page there is nobody to answer for: the agent is told so.
+  loading.session.end_page(page);
+  got = agent_results(ask(loading.session, R"({"id":3,"type":"abort"})"));
+  require(got.size() == 1 && got.front().at("outcome") == "rejected" &&
+              got.front().at("refusal").at("key") == "messages.session.agentNoPage",
+          "No page: the agent request is refused");
+}
+
 void exactly_one_result(std::uint32_t seed) {
   constexpr std::array<std::string_view, 30> bodies{
       R"("type":"ready")",
@@ -3366,6 +3455,7 @@ auto main(int argc, char** argv) -> int {
     home_after_increment();
     close_holds_the_level();
     end_of_page();
+    agent_lane();
     exactly_one_result(seed);
     std::cout << checks << " session lifecycle checks passed\n";
     return 0;

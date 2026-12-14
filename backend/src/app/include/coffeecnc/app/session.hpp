@@ -104,7 +104,19 @@ struct Outcome {
   std::vector<std::string> messages;
   // The page sent `ready`: send hello, the tool table, the program and status.
   bool send_snapshots{};
+  // Protocol v1 results for requests of the agent lane (see Lane), in order. Never posted to the
+  // page: the caller hands them to whoever submitted them (the MCP server).
+  std::vector<std::string> agent;
 };
+
+// Who sent a request. The panel is the page itself. The agent lane carries requests of a network
+// client (the MCP server) on the page that is open: it has its own request IDs, needs no `ready`
+// and no panel frames, and its results go to Outcome::agent. It shares everything else with the
+// panel: the queues, the policy, the jog-stop hold and every stop decision. It is open only while
+// a page is open and ready, and what it has waiting ends with that page. It cannot hold a jog (a
+// held jog needs a refresh every few tens of milliseconds) and has no tool-model, operator-setting
+// or diagnostics commands, whose answers come from services that answer the page.
+enum class Lane : std::uint8_t { panel, agent };
 
 // What the control thread read from its outputs in this period.
 struct ControlInput {
@@ -275,6 +287,10 @@ public:
   [[nodiscard]] auto submit(PageToken page, std::string_view json, Instant now,
                             std::chrono::milliseconds rendered_at = {}) -> Outcome;
 
+  // A request of the agent lane, for the page that is open now. Any thread. The outcome's
+  // `agent` holds what is answered at once; queued results come out of `work` the same way.
+  [[nodiscard]] auto submit_agent(std::string_view json, Instant now) -> Outcome;
+
   // The controller state as just read.
   void observe(const ControllerState& state, JogLease::Time now);
 
@@ -355,6 +371,7 @@ private:
     bool sent{};
     // A stop that is carried out even if its page is gone.
     bool stop{};
+    Lane lane{Lane::panel};
   };
   struct ProgramPublication {
     std::string path;
@@ -365,6 +382,7 @@ private:
     PageToken page;
     RequestId id;
     ManageProgramFile command;
+    Lane lane{Lane::panel};
   };
   void publish_program(ProgramPublication& request, const Clock& clock);
   enum class StageKind : std::uint8_t { reply, cancelled, blocked };
@@ -391,7 +409,9 @@ private:
   [[nodiscard]] static auto answer(Reply reply) -> Stage;
   [[nodiscard]] static auto refuse(std::string reason, RefusalMessage message) -> Stage;
   [[nodiscard]] static auto cancelled(std::string partial = {}) -> Stage;
-  [[nodiscard]] auto in_order(RequestId id) -> bool;
+  [[nodiscard]] auto in_order(RequestId id, Lane lane = Lane::panel) -> bool;
+  [[nodiscard]] auto submit(PageToken page, std::string_view json, Instant now,
+                            std::chrono::milliseconds rendered_at, Lane lane) -> Outcome;
   [[nodiscard]] auto status(JogLease::Time now) const -> ControllerState;
   [[nodiscard]] auto current(const Queued& request) const -> bool;
   [[nodiscard]] auto reconciled() const -> bool;
@@ -482,6 +502,7 @@ private:
   std::optional<Instant> last_panel_frame_;
   std::optional<std::chrono::milliseconds> panel_recovered_at_;
   std::optional<RequestId> last_id_;
+  std::optional<RequestId> last_agent_id_;
   // Failed stops that are not the result of a request; sent as operator messages.
   std::vector<ControllerMessage> problems_;
   mutable std::mutex mutex_;

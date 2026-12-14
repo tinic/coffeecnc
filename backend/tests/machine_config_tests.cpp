@@ -613,6 +613,16 @@ void remote_viewer_port() {
   const auto invalid_upload = load(with(enabled, "REMOTE_PORT = 8787",
                                         "REMOTE_PORT = 8787\nREMOTE_UPLOAD = open"));
   require(!invalid_upload && has(invalid_upload.error(), "REMOTE_UPLOAD"), "Upload accepts a yes/no setting");
+  require(defaults->mcp_port == 0, "The MCP server is off by default");
+  const auto mcp = load(with(enabled, "REMOTE_PORT = 8787", "REMOTE_PORT = 8787\nMCP_PORT = 8789"));
+  require(mcp && mcp->mcp_port == 8789, "The MCP server reads its port");
+  const auto same = load(with(enabled, "REMOTE_PORT = 8787", "REMOTE_PORT = 8787\nMCP_PORT = 8787"));
+  require(!same && has(same.error(), "MCP_PORT"), "The MCP server needs a port of its own");
+  for (const auto* invalid : {"-1", "65536", "open"}) {
+    const auto refused =
+        load(with(enabled, "REMOTE_PORT = 8787", std::string("REMOTE_PORT = 8787\nMCP_PORT = ") + invalid));
+    require(!refused && has(refused.error(), "MCP_PORT"), "An invalid MCP port is rejected");
+  }
   const auto zero = load(with(enabled, "REMOTE_PORT = 8787", "REMOTE_PORT = 0"));
   require(zero && zero->remote_port == 0, "A zero port also disables the LAN viewer");
   for (const auto* invalid : {"-1", "65536", "3.5", "open"}) {

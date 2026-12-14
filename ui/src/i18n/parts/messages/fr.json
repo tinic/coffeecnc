@@ -108,6 +108,8 @@
       "linuxcncError": "LinuxCNC a signalé une erreur.",
       "requestIgnored": "Requête du panneau ignorée : {detail}",
       "panelNotLoaded": "Le panneau n’a pas fini de se charger.",
+      "agentNoPage": "Le panneau n’est pas ouvert sur la machine : les requêtes d’agent ont besoin de sa page.",
+      "agentUnsupported": "Indisponible pour les agents : déplacements maintenus (utilisez jog_step), ready, commandes de modèles d’outil, de réglages opérateur et de diagnostic.",
       "noOperatorSettings": "Le stockage des réglages opérateur ne fait pas partie de cette session.",
       "setterBusy": "Une opération du palpeur d’outil fixe est en cours.",
       "restartBusy": "Une approche de reprise est en cours.",

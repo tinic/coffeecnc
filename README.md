@@ -118,6 +118,35 @@ On a trusted home LAN, add `REMOTE_UPLOAD = yes` under `[COFFEECNC]` to enable *
 
 On the machine panel, open the program browser and choose **USB** to find a file. Its row menu can copy it to **Programs**. The browser can create folders, rename items and delete files or empty folders inside **Programs**. Open a different program before renaming or deleting the loaded file or its folder.
 
+## Operate the machine from an agent (MCP)
+
+Set a port to let AI agents on the LAN operate the machine through the [Model Context Protocol](https://modelcontextprotocol.io):
+
+```ini
+[COFFEECNC]
+MCP_PORT = 8789
+```
+
+Point an MCP client at `http://<machine-hostname>:8789/mcp` (streamable HTTP). For Claude Code: `claude mcp add --transport http mill http://<machine-hostname>:8789/mcp`.
+
+**There is no sign-in: anyone who can reach the port can move the machine.** Enable it only on a LAN you trust. Requests that a web page sends from another origin are refused, so a browser cannot be used to drive the machine.
+
+| Tool | What it does |
+| --- | --- |
+| `machine_status` | The latest status (machine, mode, interpreter, axes, spindle, program line), capabilities, work offsets and tool table |
+| `messages` | Operator messages, oldest first; `since` returns only newer ones |
+| `command` | Sends one panel protocol command (without `id`) and waits for its result |
+| `protocol_reference` | An example of every panel command ([fixture](protocol/fixtures/commands.json)) |
+| `read_program` | The open program's text |
+| `upload_program` | Writes a program into `[DISPLAY] PROGRAM_PREFIX` |
+
+Agent commands take the same route as the panel's buttons: the same checks, queue, interlocks and stop decisions. An abort or E-stop from the panel also cancels what an agent has queued. They differ in four ways:
+
+- The panel shows every agent command as a message.
+- Agents jog with `jog_step` only. A held jog needs a refresh every few tens of milliseconds, which a network round trip cannot keep up.
+- Agent commands do not wait for the panel's frame check. Agent jogs still stop while the panel is not drawing.
+- Agents work only while the panel is open and loaded.
+
 ## Build from source
 
 The native application builds with CMake and packages as a Debian package for the controller. A `v*` tag builds and publishes the packages ([release workflow](.github/workflows/release.yml)). See [the backend build](backend/README.md) and [packaging](docs/packaging.md). The tests include LinuxCNC simulation scenarios for jogging, tool setting and probing.

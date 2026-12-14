@@ -20,15 +20,24 @@ endif()
 set(COFFEECNC_ASIO_OPTIONS "${COFFEECNC_ASIO_OPTIONS}" CACHE INTERNAL
   "Compile options of sources that include Boost.Asio")
 
-add_library(coffeecnc_application application.cpp config_check.cpp remote_server.cpp)
+# The MCP server's protocol_reference tool: the panel command examples, embedded.
+set(COFFEECNC_COMMAND_EXAMPLES_FILE ${PROJECT_SOURCE_DIR}/../protocol/fixtures/commands.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${COFFEECNC_COMMAND_EXAMPLES_FILE})
+file(READ ${COFFEECNC_COMMAND_EXAMPLES_FILE} COFFEECNC_COMMAND_EXAMPLES)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/mcp_command_examples.inc
+  CONTENT "R\"cmdexamples(${COFFEECNC_COMMAND_EXAMPLES})cmdexamples\""
+  @ONLY)
+
+add_library(coffeecnc_application application.cpp config_check.cpp mcp_server.cpp remote_server.cpp)
 # GCC 14 diagnoses inlined Boost.Asio executor/reactor code at -O3, even in SYSTEM headers.
 # Boost's exception locations also retain __FILE__. Keep those independent of the host path.
-set_property(SOURCE remote_server.cpp APPEND PROPERTY COMPILE_OPTIONS
+set_property(SOURCE mcp_server.cpp remote_server.cpp APPEND PROPERTY COMPILE_OPTIONS
   "$<$<CXX_COMPILER_ID:GNU>:-Wno-null-dereference>"
   "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-fmacro-prefix-map=${COFFEECNC_BOOST_INCLUDE_DIR}/boost=boost>"
   ${COFFEECNC_ASIO_OPTIONS})
 target_include_directories(coffeecnc_application SYSTEM PRIVATE ${COFFEECNC_BOOST_INCLUDE_DIR})
 target_include_directories(coffeecnc_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(coffeecnc_application PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_features(coffeecnc_application PUBLIC cxx_std_23)
 # Where a development build finds the panel when none is installed beside it.
 if(COFFEECNC_DEVELOPMENT_PATHS)

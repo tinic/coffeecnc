@@ -108,6 +108,8 @@
       "linuxcncError": "O LinuxCNC comunicou um erro.",
       "requestIgnored": "Pedido do painel ignorado: {detail}",
       "panelNotLoaded": "O painel ainda não terminou de carregar.",
+      "agentNoPage": "O painel não está aberto na máquina: os pedidos de agentes precisam da sua página.",
+      "agentUnsupported": "Indisponível para agentes: jog mantido (use jog_step), ready, comandos de modelos de ferramenta, configurações do operador e diagnóstico.",
       "noOperatorSettings": "O armazenamento das definições do operador não faz parte desta sessão.",
       "setterBusy": "Está em curso uma operação do apalpador de ferramenta fixo.",
       "restartBusy": "Está em curso uma aproximação de reinício.",

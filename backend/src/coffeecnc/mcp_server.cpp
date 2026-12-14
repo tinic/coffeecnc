@@ -286,15 +286,16 @@ void McpServer::Impl::accept_loop() {
 }
 
 void McpServer::Impl::serve(Connection& connection) {
-  try {
-    net::io_context context;
-    tcp::socket socket(context);
-    sockaddr_storage peer{};
-    socklen_t length = sizeof peer;
-    ::getsockname(connection.fd, reinterpret_cast<sockaddr*>(&peer), &length);
-    boost::system::error_code error;
-    socket.assign(peer.ss_family == AF_INET6 ? tcp::v6() : tcp::v4(), connection.fd, error);
-    if (!error) {
+  net::io_context context;
+  tcp::socket socket(context);
+  boost::system::error_code error;
+  sockaddr_storage local{};
+  socklen_t length = sizeof local;
+  ::getsockname(connection.fd, reinterpret_cast<sockaddr*>(&local), &length);
+  socket.assign(local.ss_family == AF_INET6 ? tcp::v6() : tcp::v4(), connection.fd, error);
+  const bool owned = !error;
+  if (owned) {
+    try {
       beast::flat_buffer buffer;
       while (true) {
         http::request_parser<http::string_body> parser;
@@ -310,20 +311,20 @@ void McpServer::Impl::serve(Connection& connection) {
         if (error || !response.keep_alive())
           break;
       }
-    }
-    // Out of the registry before the descriptor is closed: stop() never shuts down a reused one.
-    {
-      const std::scoped_lock lock{mutex};
-      connection.fd = -1;
-    }
-    socket.close(error);
-  } catch (const std::exception&) {
-    const std::scoped_lock lock{mutex};
-    if (connection.fd >= 0) {
-      ::close(connection.fd);
-      connection.fd = -1;
+    } catch (const std::exception&) {
+      // The connection ends; the server goes on.
     }
   }
+  // Out of the registry before the descriptor is closed: stop() never shuts down a reused one.
+  int fd = -1;
+  {
+    const std::scoped_lock lock{mutex};
+    fd = std::exchange(connection.fd, -1);
+  }
+  if (owned)
+    socket.close(error);
+  else
+    ::close(fd);
   connection.done = true;
 }
 

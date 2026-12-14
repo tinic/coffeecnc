@@ -745,6 +745,15 @@ auto load_machine_config(const std::string& ini_file) -> std::expected<MachineCo
     if (parse_error != std::errc{} || end != value.data() + value.size() || remote_port > 65535)
       return std::unexpected(std::string("[COFFEECNC] REMOTE_PORT must be an integer from 0 to 65535."));
   }
+  unsigned mcp_port = 0;
+  if (const auto port = ini.text("COFFEECNC", "MCP_PORT")) {
+    const auto value = trimmed(*port);
+    const auto [end, parse_error] = std::from_chars(value.data(), value.data() + value.size(), mcp_port);
+    if (parse_error != std::errc{} || end != value.data() + value.size() || mcp_port > 65535)
+      return std::unexpected(std::string("[COFFEECNC] MCP_PORT must be an integer from 0 to 65535."));
+    if (mcp_port != 0 && mcp_port == remote_port)
+      return std::unexpected(std::string("[COFFEECNC] MCP_PORT must differ from REMOTE_PORT."));
+  }
   const auto upload = flag(ini, "REMOTE_UPLOAD");
   if (!upload)
     return std::unexpected(upload.error());
@@ -818,6 +827,7 @@ auto load_machine_config(const std::string& ini_file) -> std::expected<MachineCo
       .touch_probe_tool = probe_tool,
       .remote_port = static_cast<std::uint16_t>(remote_port),
       .remote_upload = *upload,
+      .mcp_port = static_cast<std::uint16_t>(mcp_port),
       .machine_units = scale == 1 ? LengthUnit::mm : LengthUnit::inch,
       .axes = {Axis::x, Axis::y, Axis::z},
       .home_all_configured = home_all,

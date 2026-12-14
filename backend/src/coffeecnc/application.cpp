@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "mcp_server.hpp"
 #include "remote_server.hpp"
 
 #include <coffeecnc/app/alarm_log.hpp>
@@ -585,6 +586,7 @@ auto run_application(const Options& options, const ApplicationHooks& hooks) -> i
   std::unique_ptr<PanelFeed> feed;
   std::atomic<Runtime*> upload_runtime{};
   std::unique_ptr<RemoteServer> remote;
+  std::unique_ptr<McpServer> mcp;
   PanelWindow window{{.ui_directory = *ui,
                       .windowed = options.windowed,
                       .developer_tools = options.developer_tools},
@@ -624,6 +626,7 @@ auto run_application(const Options& options, const ApplicationHooks& hooks) -> i
     std::unique_ptr<Runtime>& runtime;
     std::unique_ptr<ToolModelStore>& models;
     std::unique_ptr<RemoteServer>& remote;
+    std::unique_ptr<McpServer>& mcp;
     std::unique_ptr<AlarmLog>& alarms;
     std::unique_ptr<DiagnosticsFeed>& diagnostics;
     ~Shutdown() {
@@ -631,6 +634,8 @@ auto run_application(const Options& options, const ApplicationHooks& hooks) -> i
       feed.reset();
       if (remote)
         remote->stop();
+      if (mcp)
+        mcp->stop();
       runtime.reset();
       // It posts through the alarm log too.
       diagnostics.reset();
@@ -641,40 +646,66 @@ auto run_application(const Options& options, const ApplicationHooks& hooks) -> i
       alarms.reset();
       models.reset();
     }
-  } shutdown{window, feed, runtime, models, remote, alarms, diagnostics};
+  } shutdown{window, feed, runtime, models, remote, mcp, alarms, diagnostics};
   // What the services post to the page, as the alarm log sees it too.
   const auto post = [&window, &alarms](PageToken page, std::vector<std::string> messages) -> void {
     if (alarms)
       alarms->posted(page, messages, unix_now());
     window.post(page, std::move(messages));
   };
+  // Writes a program into the program directory: the LAN screen's uploads and the MCP server's.
+  const auto write_program = [&](std::string_view name, std::string_view bytes,
+               bool replace) -> std::expected<void, LocalizedReason> {
+    auto* target = upload_runtime.load();
+    if (target == nullptr)
+      return std::unexpected(LocalizedReason{"CoffeeCNC is starting.",
+                                             MessageKey{"backend.programFiles.starting"}});
+    ProgramWriter::Publish publish;
+    if (replace) {
+      publish = [target](const std::string& path, const ProgramWriter::Commit& commit)
+          -> std::expected<void, LocalizedReason> {
+        return target->publish_program(path, commit);
+      };
+    }
+    if (auto written = upload_writer.receive(name, bytes, replace, publish); !written)
+      return std::unexpected(std::move(written.error()));
+    return {};
+  };
   if (config->remote_port != 0) {
     try {
       RemoteServer::Upload upload;
       if (config->remote_upload) {
-        upload = [&](std::string_view name, std::string_view bytes,
-                     bool replace) -> std::expected<void, LocalizedReason> {
-          auto* target = upload_runtime.load();
-          if (target == nullptr)
-            return std::unexpected(LocalizedReason{"CoffeeCNC is starting.",
-                                                   MessageKey{"backend.programFiles.starting"}});
-          ProgramWriter::Publish publish;
-          if (replace) {
-            publish = [target](const std::string& path, const ProgramWriter::Commit& commit)
-                -> std::expected<void, LocalizedReason> {
-              return target->publish_program(path, commit);
-            };
-          }
-          if (auto written = upload_writer.receive(name, bytes, replace, publish); !written)
-            return std::unexpected(std::move(written.error()));
-          return {};
-        };
+        upload = write_program;
       }
       remote = std::make_unique<RemoteServer>(*ui, config->remote_port, config->remote_hosts,
                                               std::move(upload));
       say(std::format("LAN screen on port {}.", remote->port()));
     } catch (const std::exception& error) {
       say(std::format("The LAN screen could not start: {}", error.what()));
+    }
+  }
+  if (config->mcp_port != 0) {
+    try {
+      McpServer::Hooks agent;
+      agent.submit = [&](std::string_view json, std::string_view description)
+          -> std::expected<Outcome, std::string> {
+        auto* target = upload_runtime.load();
+        if (target == nullptr)
+          return std::unexpected(std::string("CoffeeCNC is starting: no controller yet."));
+        auto outcome = target->submit_agent(json);
+        // The operator sees what an agent asks of the machine.
+        auto told = outcome.messages;
+        told.insert(told.begin(), encode_message(MessageLevel::info,
+                                                 std::format("Agent: {}", description),
+                                                 unix_now()));
+        post(outcome.page, std::move(told));
+        return outcome;
+      };
+      agent.upload = write_program;
+      mcp = std::make_unique<McpServer>(config->mcp_port, std::move(agent));
+      say(std::format("MCP server on port {} (http://<host>:{}/mcp).", mcp->port(), mcp->port()));
+    } catch (const std::exception& error) {
+      say(std::format("The MCP server could not start: {}", error.what()));
     }
   }
   int code = 0;
@@ -736,22 +767,32 @@ auto run_application(const Options& options, const ApplicationHooks& hooks) -> i
         post);
     runtime = std::make_unique<Runtime>(
         **port, **reader, control, config->limits, programs,
-        [&window, &remote, &alarms](const Outcome& outcome) -> void {
+        [&window, &remote, &mcp, &alarms](const Outcome& outcome) -> void {
+          if (mcp && !outcome.agent.empty())
+            mcp->deliver(outcome.agent);
+          if (outcome.messages.empty())
+            return;
           if (alarms)
             alarms->posted(outcome.page, outcome.messages, unix_now());
           window.post(outcome.page, outcome.messages);
           if (remote)
             remote->notifications(outcome.messages);
+          if (mcp)
+            mcp->notifications(outcome.messages);
         },
         models.get(), [&window](PageToken page) -> void { window.close_after_posts(page); },
         &preview, &restart_engine, &*program_writer, history.get(), diagnostics.get(), &copy_writer,
         machine_data.get());
     upload_runtime.store(runtime.get());
     PanelFeed::Mirror mirror;
-    if (remote) {
-      mirror = [&remote](std::span<const std::string> messages, std::span<const PanelRecord> records,
-                         const Status& status, bool has_program) -> void {
-        remote->publish(messages, records, status, has_program);
+    if (remote || mcp) {
+      mirror = [&remote, &mcp](std::span<const std::string> messages,
+                               std::span<const PanelRecord> records, const Status& status,
+                               bool has_program) -> void {
+        if (remote)
+          remote->publish(messages, records, status, has_program);
+        if (mcp)
+          mcp->publish(messages, records);
       };
     }
     // The `tool_models` snapshot follows the `hello` it belongs to.

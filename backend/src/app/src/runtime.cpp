@@ -68,6 +68,10 @@ auto Runtime::submit(PageToken page, std::string_view json, std::chrono::millise
   return session_.submit(page, json, now(), rendered_at);
 }
 
+auto Runtime::submit_agent(std::string_view json) -> Outcome {
+  return session_.submit_agent(json, now());
+}
+
 auto Runtime::loaded_program() const -> std::string { return session_.loaded_program(); }
 
 auto Runtime::publish_program(const std::string& path, const Session::Publication& publish)
@@ -117,7 +121,7 @@ void Runtime::work_loop() {
     // Read before the work: after close() one more pass finds everything the close left.
     const bool closing = closing_;
     const auto work = session_.work(now);
-    if (sink_ && !work.outcome.messages.empty())
+    if (sink_ && (!work.outcome.messages.empty() || !work.outcome.agent.empty()))
       sink_(work.outcome);
     if (work.quit && quit_)
       quit_(work.outcome.page);
@@ -131,7 +135,7 @@ void Runtime::work_loop() {
 
 void Runtime::copy_loop(ProgramWriter& writer) {
   while (const auto work = session_.copy_work(writer))
-    if (sink_ && !work->messages.empty())
+    if (sink_ && (!work->messages.empty() || !work->agent.empty()))
       sink_(*work);
 }
 

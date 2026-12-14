@@ -108,6 +108,11 @@ constexpr auto release_reason = "Release the jog control before jogging again.";
 constexpr auto hold_reason = "A jog stop is in progress.";
 constexpr auto panel_frame_reason =
     "Panel display is waiting for fresh frames. Try again when it updates.";
+constexpr auto agent_no_page_reason =
+    "The panel is not open on the machine: agent requests need the panel's page.";
+constexpr auto agent_unsupported_reason =
+    "Not available to agents: held jogs (use jog_step), ready, tool-model, operator-setting and "
+    "diagnostics commands.";
 constexpr auto panel_frame_stop =
     "Panel stopped drawing. Jogging is locked until the display recovers.";
 // The page posts at most every 80 ms. Require two distinct, recent frames across a real
@@ -479,34 +484,67 @@ void Session::panel_frame(PageToken page, std::chrono::milliseconds rendered_at,
 
 auto Session::submit(PageToken page, std::string_view json, Instant now,
                      std::chrono::milliseconds rendered_at) -> Outcome {
+  return submit(page, json, now, rendered_at, Lane::panel);
+}
+
+auto Session::submit_agent(std::string_view json, Instant now) -> Outcome {
+  return submit({}, json, now, {}, Lane::agent);
+}
+
+auto Session::submit(PageToken page, std::string_view json, Instant now,
+                     std::chrono::milliseconds rendered_at, Lane lane) -> Outcome {
   Outcome outcome;
-  outcome.page = page;
   auto decoded = decode_request(json);
   std::unique_lock lock{mutex_};
-  if (!page_open_ || page != PageToken{pages_})
+  const bool agent = lane == Lane::agent;
+  // The agent lane rides on whatever page is open now.
+  if (agent)
+    page = PageToken{pages_};
+  outcome.page = page;
+  auto& answers = agent ? outcome.agent : outcome.messages;
+  if (!page_open_ || page != PageToken{pages_}) {
+    if (agent)
+      if (const auto* asked = std::get_if<Request>(&decoded))
+        answers.push_back(encode_result(asked->id, CommandOutcome::rejected,
+                                        agent_no_page_reason, {}, {},
+                                        RefusalMessage{"messages.session.panelNotLoaded"}));
     return outcome;
+  }
   if (const auto* error = std::get_if<DecodeError>(&decoded)) {
     if (!error->id) {
-      outcome.messages.push_back(
+      answers.push_back(
           encode_message(MessageLevel::error,
                          std::format("Panel request ignored: {}", error->reason), now.unix_time,
                          MessageKey{"messages.session.requestIgnored",
                                     {{"detail", error->reason}},
                                     parameter_localization("detail", error->localization)}));
-    } else if (in_order(*error->id))
-      outcome.messages.push_back(
-          encode_result(*error->id, CommandOutcome::rejected, error->reason, {}, {},
-                        error->localization));
+    } else if (in_order(*error->id, lane))
+      answers.push_back(encode_result(*error->id, CommandOutcome::rejected, error->reason, {}, {},
+                                      error->localization));
     return outcome;
   }
   auto& request = std::get<Request>(decoded);
-  if (!in_order(request.id))
+  if (!in_order(request.id, lane))
     return outcome;
   const auto result = [&](CommandOutcome verdict, std::string_view reason,
                           const std::optional<RefusalMessage>& refusal = {}) -> void {
-    outcome.messages.push_back(encode_result(request.id, verdict, reason, {}, {}, refusal));
+    answers.push_back(encode_result(request.id, verdict, reason, {}, {}, refusal));
     report(outcome, now.unix_time);
   };
+  if (agent) {
+    const auto* held = std::get_if<Jog>(&request.command);
+    if (std::holds_alternative<Ready>(request.command) ||
+        std::holds_alternative<SetOperatorSettings>(request.command) ||
+        std::holds_alternative<WatchDiagnostics>(request.command) ||
+        std::holds_alternative<LaunchHalTool>(request.command) ||
+        std::holds_alternative<SetToolModelDefaults>(request.command) ||
+        std::holds_alternative<SetToolModelAssignment>(request.command) ||
+        (held != nullptr && held->held)) {
+      result(CommandOutcome::rejected, agent_unsupported_reason,
+             RefusalMessage{"messages.session.agentUnsupported"});
+      return outcome;
+    }
+  }
   if (std::holds_alternative<Ready>(request.command)) {
     ready_ = true;
     outcome.send_snapshots = true;
@@ -519,7 +557,8 @@ auto Session::submit(PageToken page, std::string_view json, Instant now,
     return outcome;
   }
   expire_panel_frame(now.monotonic);
-  const bool requires_frame = watch_frames_ && needs_panel_frame(request.command);
+  // The agent draws no frames: its requests are not held to the panel's.
+  const bool requires_frame = watch_frames_ && !agent && needs_panel_frame(request.command);
   if (requires_frame) {
     const auto age = frame_age(now, rendered_at);
     if (!panel_recovered_at_ || rendered_at < *panel_recovered_at_ ||
@@ -592,7 +631,7 @@ auto Session::submit(PageToken page, std::string_view json, Instant now,
     else if (copy_ || copying_)
       result(CommandOutcome::rejected, busy_reason, RefusalMessage{"messages.session.busy"});
     else {
-      copy_.emplace(ProgramCopy{page, request.id, std::move(*file)});
+      copy_.emplace(ProgramCopy{page, request.id, std::move(*file), lane});
       work_ready_.notify_all();
     }
     return outcome;
@@ -683,14 +722,13 @@ auto Session::submit(PageToken page, std::string_view json, Instant now,
     for (const auto& waiting : requests_) {
       if (waiting.stop)
         continue;
+      auto& to = waiting.lane == Lane::agent ? outcome.agent : outcome.messages;
       if (waiting.sent)
-        outcome.messages.push_back(encode_result(waiting.id, CommandOutcome::failed,
-                                                 mode_changed_reason, {}, {}, {},
-                                                 MessageKey{"messages.session.modeChanged"}));
+        to.push_back(encode_result(waiting.id, CommandOutcome::failed, mode_changed_reason, {}, {},
+                                   {}, MessageKey{"messages.session.modeChanged"}));
       else
-        outcome.messages.push_back(encode_result(waiting.id, CommandOutcome::rejected,
-                                                 cancelled_reason, {}, {},
-                                                 RefusalMessage{"messages.session.cancelled"}));
+        to.push_back(encode_result(waiting.id, CommandOutcome::rejected, cancelled_reason, {}, {},
+                                   RefusalMessage{"messages.session.cancelled"}));
     }
     drop_requests();
   }
@@ -700,7 +738,8 @@ auto Session::submit(PageToken page, std::string_view json, Instant now,
     result(CommandOutcome::rejected, busy_reason, RefusalMessage{"messages.session.busy"});
     return outcome;
   }
-  queue.push_back({page, epoch_, cancels_, request.id, std::move(request.command), false, stops});
+  queue.push_back(
+      {page, epoch_, cancels_, request.id, std::move(request.command), false, stops, lane});
   wake();
   return outcome;
 }
@@ -840,7 +879,8 @@ auto Session::copy_work(ProgramWriter& writer) -> std::optional<Outcome> {
     return Outcome{};
   Outcome outcome;
   outcome.page = request.page;
-  outcome.messages.push_back(
+  (request.lane == Lane::agent ? outcome.agent : outcome.messages)
+      .push_back(
       encode_result(request.id, result ? CommandOutcome::accepted : CommandOutcome::failed,
                     result ? std::string{} : result.error().text, {}, {}, {},
                     result ? std::nullopt : result.error().localization));
@@ -1051,9 +1091,10 @@ auto Session::run(Queued request, const Clock& clock) -> Work {
   result.outcome.page = PageToken{pages_};
   if (request.page == result.outcome.page) {
     result.quit = quits;
+    auto& to = request.lane == Lane::agent ? result.outcome.agent : result.outcome.messages;
     for (auto& message : step.produced)
-      result.outcome.messages.push_back(std::move(message));
-    result.outcome.messages.push_back(encode_result(request.id, step.reply.outcome,
+      to.push_back(std::move(message));
+    to.push_back(encode_result(request.id, step.reply.outcome,
                                                     step.reply.reason, step.setter, step.restart,
                                                     step.reply.refusal, step.reply.localization));
   }
@@ -1063,10 +1104,11 @@ auto Session::run(Queued request, const Clock& clock) -> Work {
 
 // A request at or below the last ID seen is a duplicate or a replay: its original already
 // produced the one result it gets.
-auto Session::in_order(RequestId id) -> bool {
-  if (last_id_ && id <= *last_id_)
+auto Session::in_order(RequestId id, Lane lane) -> bool {
+  auto& last = lane == Lane::agent ? last_agent_id_ : last_id_;
+  if (last && id <= *last)
     return false;
-  last_id_ = id;
+  last = id;
   return true;
 }
 

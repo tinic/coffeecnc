@@ -558,6 +558,16 @@ if(BUILD_TESTING)
         add_test(NAME remote_server_dns COMMAND sh ${PROJECT_SOURCE_DIR}/tests/remote_server_dns.sh
           $<TARGET_FILE:coffeecnc_remote_server_tests> ${PROJECT_BINARY_DIR})
         set_tests_properties(remote_server_dns PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+        add_executable(coffeecnc_mcp_server_tests tests/mcp_server_tests.cpp)
+        set_property(SOURCE tests/mcp_server_tests.cpp APPEND PROPERTY COMPILE_OPTIONS
+          "$<$<CXX_COMPILER_ID:GNU>:-Wno-null-dereference>")
+        target_include_directories(coffeecnc_mcp_server_tests SYSTEM PRIVATE ${COFFEECNC_BOOST_INCLUDE_DIR})
+        target_link_libraries(coffeecnc_mcp_server_tests PRIVATE coffeecnc_application
+          coffeecnc_project_options nlohmann_json::nlohmann_json)
+        target_compile_options(coffeecnc_mcp_server_tests PRIVATE ${COFFEECNC_ASIO_OPTIONS})
+        coffeecnc_enable_analyzers(coffeecnc_mcp_server_tests)
+        add_test(NAME mcp_server COMMAND coffeecnc_mcp_server_tests)
+        set_tests_properties(mcp_server PROPERTIES TIMEOUT 30)
 
         set(paths_kind $<IF:$<BOOL:${COFFEECNC_DEVELOPMENT_PATHS}>,development,installed-only>)
         # The executable's command line and its start-up refusals. No LinuxCNC and no display.

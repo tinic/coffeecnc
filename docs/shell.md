@@ -12,6 +12,7 @@ The `coffeecnc` executable: threads, message paths, start-up, and what was quali
 | worker | on work | NML commands and the error channel; counts accepted program and tool-table loads | `Runtime`, `NmlPort` |
 | publisher | 50 ms | `NmlPanelSource`, `PanelComposer`, the tool data memory; no NML call, no HAL pin | `PanelFeed` |
 | tool-model writer | on work | The settings lock and file, every read and write of them; no NML, no HAL | `ToolModelStore` |
+| MCP accept, one per MCP connection | on connection | `[COFFEECNC] MCP_PORT`: JSON-RPC over HTTP; agent requests go to `Runtime::submit_agent` (the session's agent lane) and wait for their result, which the worker's sink hands back from `Outcome::agent`; no NML call, no HAL pin | `src/coffeecnc/mcp_server.cpp` |
 | preview | on work / file polling | Private source snapshots, dependency checks and the interpreter helper process; no machine commands | Preview service and LinuxCNC preview engine |
 
 ## Message paths

@@ -82,6 +82,9 @@ public:
   [[nodiscard]] auto submit(PageToken page, std::string_view json,
                             std::chrono::milliseconds rendered_at = {}) -> Outcome;
 
+  // A request of the agent lane (Session::submit_agent). Any thread, also beside the shell's.
+  [[nodiscard]] auto submit_agent(std::string_view json) -> Outcome;
+
   // Session::loaded_program.
   [[nodiscard]] auto loaded_program() const -> std::string;
 

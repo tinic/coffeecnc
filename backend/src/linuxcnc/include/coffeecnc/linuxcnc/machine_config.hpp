@@ -97,6 +97,9 @@ struct MachineConfig {
   std::uint16_t remote_port{};
   // [COFFEECNC] REMOTE_UPLOAD, off by default even when the LAN viewer is enabled.
   bool remote_upload{};
+  // [COFFEECNC] MCP_PORT: the Model Context Protocol server for agents, absent or zero for none.
+  // Anyone who reaches the port can operate the machine: it has no authentication.
+  std::uint16_t mcp_port{};
   // [TRAJ] LINEAR_UNITS: the unit of every length in EMC_STAT and in jog commands.
   LengthUnit machine_units;
   // The only axes accepted: X, Y, Z, in the order of every per-axis array.

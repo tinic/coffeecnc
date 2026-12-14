@@ -3,10 +3,12 @@
 #include "viewer_boost.hpp"
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <format>
 #include <iostream>
+#include <iterator>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -150,8 +152,9 @@ auto main() -> int {
 
     const auto tools = rpc(port, 4, "tools/list").at("result").at("tools");
     std::vector<std::string> names;
-    for (const auto& tool : tools)
-      names.push_back(tool.at("name"));
+    std::ranges::transform(tools, std::back_inserter(names), [](const Json& tool) -> std::string {
+      return tool.at("name").get<std::string>();
+    });
     for (const auto* name : {"machine_status", "messages", "command", "protocol_reference",
                              "read_program", "upload_program"})
       require(std::ranges::find(names, name) != names.end(), std::format("Tool {}", name));
